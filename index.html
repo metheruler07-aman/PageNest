@@ -1,0 +1,107 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>PageNest</title>
+<style>
+:root{--bg:#eef2f0;--card:#fff;--ink:#17322c;--accent:#1f6f5c}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{position:sticky;top:0;background:var(--card);padding:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;z-index:2}
+button,.btn{font:inherit;border:0;border-radius:8px;padding:9px 12px;background:var(--accent);color:#fff}
+h1{font:600 24px Georgia,serif;margin:0;flex:1}
+#list{padding:12px}.book{display:flex;gap:8px;background:var(--card);padding:12px;margin-bottom:8px;border-left:6px solid var(--accent)}
+.book div{flex:1;overflow-wrap:anywhere}
+#reader,.hide{display:none!important}body.reading #reader{display:block!important}body.reading #library{display:none}
+#pages{overflow:auto}.pg{margin:8px auto;background:#fff}canvas{display:block;width:100%}
+body.night #pages canvas{filter:invert(.9) hue-rotate(180deg)}body.night{--bg:#101a18;--card:#1b2b27;--ink:#dce8e4}body.night .pg{background:#1a1a1a}
+</style></head><body>
+<section id="library">
+<header><h1>PageNest</h1><label class="btn">Add file<input id="file" type="file" accept=".pdf,.docx,image/*,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden></label></header>
+<div id="list"></div>
+</section>
+<section id="reader">
+<header>
+<button id="back">Back</button><button id="count">1 / 1</button><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button><button id="night">Night</button><button id="mark">Bookmark</button><button id="marks">Saved pages</button>
+</header>
+<div id="pages"></div>
+</section>
+<script src="lib/pdf.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+pdfjsLib.GlobalWorkerOptions.workerSrc='lib/pdf.worker.min.js';
+let db,doc,book,zoom=1,obs,page=1;
+const open=indexedDB.open('pagenest',1);
+open.onupgradeneeded=()=>open.result.createObjectStore('books',{keyPath:'id'});
+open.onsuccess=()=>{db=open.result;library()};
+const store=mode=>db.transaction('books',mode).objectStore('books');
+const save=()=>store('readwrite').put(book);
+function library(){
+  store('readonly').getAll().onsuccess=e=>{
+    const list=$('list');list.textContent=e.target.result.length?'':'No books yet. Tap “Add file” to choose one from your phone.';
+    e.target.result.sort((a,b)=>b.used-a.used).forEach(b=>{
+      const row=document.createElement('div');row.className='book';
+      const name=document.createElement('div');name.textContent=b.name+' (page '+b.page+')';name.onclick=()=>read(b);
+      const del=document.createElement('button');del.textContent='Remove';
+      del.onclick=()=>{store('readwrite').delete(b.id).onsuccess=library};
+      row.append(name,del);list.append(row);
+    });
+  };
+}
+$('file').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  const b={id:f.name+f.size,name:f.name,file:f,page:1,marks:[],used:Date.now()};
+  const t=store('readwrite').get(b.id);
+  t.onsuccess=()=>read(t.result||b);
+  e.target.value='';
+};
+async function read(b){
+  try{
+    doc=await pdfjsLib.getDocument({data:await b.file.arrayBuffer(),isEvalSupported:false,cMapUrl:'lib/cmaps/',cMapPacked:true,standardFontDataUrl:'lib/standard_fonts/',password:undefined}).promise;
+  }catch(err){alert('Could not open this PDF. It may be damaged or password protected.');return}
+  book=b;book.used=Date.now();page=b.page;save();
+  history.pushState({r:1},'');document.body.classList.add('reading');layout();
+}
+async function layout(){
+  const target=page,box=$('pages');obs&&obs.disconnect();box.textContent='';
+  const first=(await doc.getPage(1)).getViewport({scale:1});
+  const width=(innerWidth-16)*zoom;
+  obs=new IntersectionObserver(es=>es.forEach(e=>e.isIntersecting?draw(e.target):e.target.textContent=''),{rootMargin:'600px 0px'});
+  for(let n=1;n<=doc.numPages;n++){
+    const d=document.createElement('div');d.className='pg';d.dataset.n=n;
+    d.style.width=width+'px';d.style.height=width*first.height/first.width+'px';
+    box.append(d);obs.observe(d);
+  }
+  go(target);
+}
+async function draw(d){
+  if(d.firstChild)return;
+  const c=document.createElement('canvas');d.append(c);
+  const p=await doc.getPage(+d.dataset.n),base=p.getViewport({scale:1});
+  const w=parseFloat(d.style.width);
+  d.style.height=w*base.height/base.width+'px';
+  const v=p.getViewport({scale:w/base.width*Math.min(devicePixelRatio,2)});
+  c.width=v.width;c.height=v.height;
+  p.render({canvasContext:c.getContext('2d'),viewport:v});
+}
+const label=()=>$('count').textContent=page+' / '+doc.numPages;
+function go(n){
+  page=Math.min(Math.max(1,n),doc.numPages);
+  const d=$('pages').children[page-1];
+  if(d)scrollTo(0,d.offsetTop-document.querySelector('#reader header').offsetHeight);
+  label();
+}
+addEventListener('scroll',()=>{
+  if(!document.body.classList.contains('reading'))return;
+  const mid=innerHeight/2;
+  for(const d of $('pages').children){
+    const r=d.getBoundingClientRect();
+    if(r.top<=mid&&r.bottom>=mid){page=+d.dataset.n;book.page=page;save();label();break}
+  }
+},{passive:true});
+$('back').onclick=()=>history.back();
+addEventListener('popstate',()=>{document.body.classList.remove('reading');obs&&obs.disconnect();$('pages').textContent='';library()});
+$('count').onclick=()=>{const n=parseInt(prompt('Go to page'));if(n)go(n)};
+$('in').onclick=()=>{zoom=Math.min(3,zoom+.25);layout()};
+$('out').onclick=()=>{zoom=Math.max(.5,zoom-.25);layout()};
+$('mark').onclick=()=>{if(!book.marks.includes(page))book.marks.push(page);save();alert('Saved page '+page)};
+$('marks').onclick=()=>{if(!book.marks.length)return alert('No saved pages yet.');const n=parseInt(prompt('Saved pages: '+book.marks.join(', ')+'\nType one to open it'));if(n)go(n)};
+</script>
+<script src="lib/pdf-lib.min.js"></script><script src="lib/mammoth.browser.min.js"></script><script src="extras.js"></script><script src="import.js"></script></body></html>

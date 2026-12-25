@@ -1,0 +1,21 @@
+{
+  "name": "pagenest",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "libs": "mkdir -p www/lib && cp node_modules/pdfjs-dist/build/pdf.min.js node_modules/pdfjs-dist/build/pdf.worker.min.js www/lib/ && cp -r node_modules/pdfjs-dist/cmaps node_modules/pdfjs-dist/standard_fonts www/lib/ && cp node_modules/pdf-lib/dist/pdf-lib.min.js www/lib/ && cp node_modules/mammoth/mammoth.browser.min.js www/lib/",
+    "capacitor:sync:after": "node native/patch.js"
+  },
+  "dependencies": {
+    "@capacitor/android": "7.4.3",
+    "@capacitor/core": "7.4.3",
+    "pdfjs-dist": "3.11.174",
+    "pdf-lib": "1.17.1",
+    "@capacitor/share": "7.0.2",
+    "@capacitor/filesystem": "7.1.4",
+    "mammoth": "1.8.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "7.4.3"
+  }
+}
